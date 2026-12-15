@@ -1,0 +1,31 @@
+/* The Wandering Difference — page frame. The game itself is one canvas;
+   this sheet only centres it on a deep-ink backdrop and keeps the
+   screen-reader status line available without showing it. */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: radial-gradient(120% 90% at 50% 0%, #1d2440 0%, #0d1120 55%, #070a14 100%);
+  overflow: hidden;
+}
+#stage {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+#game {
+  width: min(100vw, calc(100vh * 1.6));
+  height: min(100vh, calc(100vw / 1.6));
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+#status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
