@@ -1032,3 +1032,72 @@ export function drawCreature(ctx, kind, x, y, t, heading) {
   }
   ctx.restore();
 }
+
+// Foreground dressing, painted over the props: identical in both
+// panels, so it deepens the picture without ever being a difference.
+export function drawForeground(ctx, scene, t) {
+  let seed = scene.seed * 6151 + 29;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  if (scene.horizon === 'hills' || scene.horizon === 'roofs') {
+    // grass tufts and pebbles along the foot of the scene
+    for (let i = 0; i < 46; i++) {
+      const x = rnd() * PANEL_W;
+      const y = 500 + rnd() * 38;
+      const h = 12 + rnd() * 16;
+      const sway = Math.sin(t * 0.0016 + i * 1.9) * 2.4;
+      ctx.strokeStyle = scene.horizon === 'hills' ? 'rgba(46,106,79,0.85)' : 'rgba(90,70,90,0.8)';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      for (const lean of [-5, 0, 5]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + lean * 0.4, y - h * 0.6, x + lean + sway, y - h);
+        ctx.stroke();
+      }
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = rnd() * PANEL_W;
+      const y = 512 + rnd() * 24;
+      ctx.save();
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = '#2b2f42';
+      ctx.beginPath();
+      ctx.ellipse(x, y, 7 + rnd() * 8, 3.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (scene.horizon === 'deep' || scene.horizon === 'water') {
+    // rising bubbles / drifting motes
+    for (let i = 0; i < 30; i++) {
+      const x = (rnd() * PANEL_W + Math.sin(t * 0.0008 + i * 2.7) * 10 + PANEL_W) % PANEL_W;
+      const rise = ((t * 0.012 * (0.5 + rnd())) + i * 61) % (PANEL_H + 40);
+      const y = PANEL_H + 20 - rise;
+      ctx.save();
+      ctx.globalAlpha = 0.4;
+      ring(ctx, x, y, 2.4 + rnd() * 3.6, 'rgba(230,250,255,0.9)', 1.6);
+      ctx.restore();
+    }
+  } else {
+    // indoor dust motes in the light
+    for (let i = 0; i < 34; i++) {
+      const x = (rnd() * PANEL_W + t * 0.004 * (0.4 + rnd())) % PANEL_W;
+      const y = rnd() * PANEL_H + Math.sin(t * 0.0009 + i * 2.2) * 9;
+      ctx.save();
+      ctx.globalAlpha = 0.16 + 0.2 * Math.abs(Math.sin(t * 0.0013 + i));
+      disc(ctx, x, y, 1.9, '#ffe9a8');
+      ctx.restore();
+    }
+  }
+  // a gentle vignette seats the picture in its frame
+  const vig = ctx.createRadialGradient(
+    PANEL_W / 2, PANEL_H / 2, PANEL_H * 0.42,
+    PANEL_W / 2, PANEL_H / 2, PANEL_H * 0.86,
+  );
+  vig.addColorStop(0, 'rgba(8,10,22,0)');
+  vig.addColorStop(1, 'rgba(8,10,22,0.26)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, PANEL_W, PANEL_H);
+}

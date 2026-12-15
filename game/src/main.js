@@ -4,7 +4,7 @@
 // picture trailing sparks while its perch sits empty on the left.
 // 12 scenes, 144 differences, 3 modes, 16 feats, hints, streaks, stars.
 
-import { PANEL_W, PANEL_H, rr, disc, ring, drawBackdrop, drawProp, drawPerch, drawCreature } from './paint.js';
+import { PANEL_W, PANEL_H, rr, disc, ring, drawBackdrop, drawProp, drawPerch, drawCreature, drawForeground } from './paint.js';
 import { SCENES, TIER_NAMES, buildProps } from './scenes.js';
 import { DIFFS_PER_SCENE, planDifferences, mutatedProps, creatureAt, hitDifference } from './differences.js';
 import {
@@ -36,6 +36,7 @@ const G = {
   mode: 'campaign',
   selected: 0,
   showFeats: false,
+  showJournal: false,
   scene: null,
   props: [],
   rightProps: [],
@@ -100,6 +101,7 @@ function startScene(index, keepRush = false) {
   G.hintsLeft = 3;
   G.elapsed = 0;
   G.results = null;
+  G.showJournal = false;
   G.hint = null;
   G.pulses = [];
   G.ripples = [];
@@ -395,6 +397,7 @@ function drawAtlas(t) {
     for (const prop of buildProps(scene)) drawProp(ctx, prop, t);
     drawPerch(ctx, scene.perch.x, scene.perch.y, scene.creature);
     drawCreature(ctx, scene.creature, scene.perch.x + 60, scene.perch.y - 26, t, 1);
+    drawForeground(ctx, scene, t);
     ctx.restore();
 
     text(scene.name, x + 14, y + 166, scene.name.length > 17 ? 14.5 : 17, '#fdf6d8', 'left', 700);
@@ -451,44 +454,41 @@ function drawFeatsPanel() {
 // ------------------------------------------------------------------
 // Hunt screen
 // ------------------------------------------------------------------
-function drawPanel(panel, t, now) {
-  const x = panel === 'left' ? LEFT_X : RIGHT_X;
+// Paint one picture in panel-local coordinates. Shared by the panels
+// themselves and by the magnifier lens, so the lens never lies.
+function paintScene(panel, t, now, withTrail) {
   const scene = G.scene;
-  ctx.save();
-  rr(ctx, x - 4, PANEL_Y - 4, PANEL_W + 8, PANEL_H + 8, 18);
-  ctx.fillStyle = '#f4ecd8';
-  ctx.fill();
-  rr(ctx, x, PANEL_Y, PANEL_W, PANEL_H, 14);
-  ctx.clip();
-  ctx.translate(x, PANEL_Y);
   drawBackdrop(ctx, scene, t);
   const props = panel === 'left' ? G.props : G.rightProps;
   for (const prop of props) drawProp(ctx, prop, t);
-
   if (panel === 'left') {
     drawPerch(ctx, scene.perch.x, scene.perch.y, scene.creature);
   } else {
-    // spark trail, then the creature itself
     const c = creatureAt(scene, t);
-    G.trail.push({ x: c.x, y: c.y, at: now });
-    G.trail = G.trail.filter((p) => now - p.at < 900);
-    for (const p of G.trail) {
-      const age = (now - p.at) / 900;
-      ctx.save();
-      ctx.globalAlpha = 0.55 * (1 - age);
-      disc(ctx, p.x + Math.sin(p.at * 0.05) * 6, p.y + 10 + age * 14, 3.4 * (1 - age) + 0.8, '#ffd166');
-      ctx.restore();
+    if (withTrail) {
+      G.trail.push({ x: c.x, y: c.y, at: now });
+      G.trail = G.trail.filter((p) => now - p.at < 900);
+      for (const p of G.trail) {
+        const age = (now - p.at) / 900;
+        ctx.save();
+        ctx.globalAlpha = 0.55 * (1 - age);
+        disc(ctx, p.x + Math.sin(p.at * 0.05) * 6, p.y + 10 + age * 14, 3.4 * (1 - age) + 0.8, '#ffd166');
+        ctx.restore();
+      }
     }
     drawCreature(ctx, scene.creature, c.x, c.y, t, c.heading);
   }
+  drawForeground(ctx, scene, t);
+}
 
-  // found markers on both pictures
+// Found markers, mirrored on both pictures.
+function drawMarkers(panel, t) {
   for (const diff of G.diffs) {
     if (!G.found.has(diff.index)) continue;
     let mx = diff.x;
     let my = diff.y;
     if (diff.kind === 'alive' && panel === 'right') {
-      const c = creatureAt(scene, t);
+      const c = creatureAt(G.scene, t);
       mx = c.x;
       my = c.y;
     }
@@ -501,6 +501,19 @@ function drawPanel(panel, t, now) {
     disc(ctx, mx + diff.radius * 0.58, my - diff.radius * 0.58, 11, diff.kind === 'alive' ? '#ffd166' : '#06d6a0');
     text('✓', mx + diff.radius * 0.58, my - diff.radius * 0.58 + 1, 14, '#0b2e24', 'center', 800, 'system-ui, sans-serif');
   }
+}
+
+function drawPanel(panel, t, now) {
+  const x = panel === 'left' ? LEFT_X : RIGHT_X;
+  ctx.save();
+  rr(ctx, x - 4, PANEL_Y - 4, PANEL_W + 8, PANEL_H + 8, 18);
+  ctx.fillStyle = '#f4ecd8';
+  ctx.fill();
+  rr(ctx, x, PANEL_Y, PANEL_W, PANEL_H, 14);
+  ctx.clip();
+  ctx.translate(x, PANEL_Y);
+  paintScene(panel, t, now, true);
+  drawMarkers(panel, t);
 
   // hint ring, shrinking onto its target
   if (G.hint && now < G.hint.until && !G.found.has(G.hint.diff.index)) {
@@ -558,6 +571,86 @@ function drawPanel(panel, t, now) {
   text(label, x + 89, PANEL_Y + 27, 13, '#fdf6d8', 'center', 700, 'system-ui, sans-serif');
 }
 
+// The magnifier: hover either picture and a brass lens enlarges it
+// 1.85x, markers and all. It makes Tier III fair without making it easy.
+function drawLens(t, now) {
+  if (G.results || G.showJournal) return;
+  const { x: mx, y: my } = G.mouse;
+  const panel = mx >= LEFT_X && mx <= LEFT_X + PANEL_W
+    ? 'left'
+    : mx >= RIGHT_X && mx <= RIGHT_X + PANEL_W
+      ? 'right'
+      : null;
+  if (!panel || my < PANEL_Y || my > PANEL_Y + PANEL_H) return;
+  const localX = mx - (panel === 'left' ? LEFT_X : RIGHT_X);
+  const localY = my - PANEL_Y;
+  const R = 96;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 22;
+  disc(ctx, mx, my, R + 7, '#8a6a2f');
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(mx, my, R, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.translate(mx, my);
+  ctx.scale(1.85, 1.85);
+  ctx.translate(-localX, -localY);
+  paintScene(panel, t, now, false);
+  drawMarkers(panel, t);
+  ctx.restore();
+  ring(ctx, mx, my, R + 3.5, '#e9c46a', 5);
+  ring(ctx, mx, my, R - 2, 'rgba(255,255,255,0.35)', 1.6);
+  // handle
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(Math.PI / 4);
+  rr(ctx, R * 0.62, -9, 58, 18, 9);
+  ctx.fillStyle = '#6b4a2f';
+  ctx.fill();
+  ctx.strokeStyle = '#e9c46a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+  disc(ctx, mx, my, 3.4, 'rgba(255,209,102,0.9)');
+}
+
+// The journal: every difference named once found, a teasing blank
+// while it still hides. The living one gets its own line.
+function drawJournal() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(6,8,18,0.66)';
+  ctx.fillRect(0, 0, W, H);
+  const w = 620;
+  const h = 596;
+  const x = (W - w) / 2;
+  const y = (H - h) / 2;
+  rr(ctx, x, y, w, h, 22);
+  ctx.fillStyle = '#171e38';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(233,196,106,0.55)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  text(`FIELD JOURNAL — ${G.scene.name.toUpperCase()}`, x + 36, y + 44, 24, '#fdf6d8', 'left', 700);
+  text(`${G.found.size} of 12 noted`, x + w - 36, y + 44, 15, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
+  G.diffs.forEach((diff, i) => {
+    const rowY = y + 92 + i * 39;
+    const got = G.found.has(diff.index);
+    const alive = diff.kind === 'alive';
+    pill(x + 32, rowY - 16, w - 64, 33,
+      got ? 'rgba(6,214,160,0.13)' : 'rgba(255,255,255,0.045)',
+      got ? 'rgba(6,214,160,0.45)' : 'rgba(255,255,255,0.12)');
+    text(alive ? '✦' : got ? '✓' : `${i + 1}`, x + 58, rowY + 1, 15,
+      alive ? '#ffd166' : got ? '#06d6a0' : '#8b93a8', 'center', 800, 'system-ui, sans-serif');
+    text(got ? diff.note : alive ? 'something alive is still wandering…' : 'still hiding somewhere in the picture',
+      x + 84, rowY + 1, 15.5, got ? '#e8e2d0' : '#7c8499', 'left', got ? 600 : 500, 'system-ui, sans-serif');
+    if (got) text(diff.kind, x + w - 52, rowY + 1, 12.5, '#9aa3b8', 'right', 700, 'system-ui, sans-serif');
+  });
+  button(x + w / 2 - 90, y + h - 56, 180, 40, 'Close (J)', () => { G.showJournal = false; }, { size: 15 });
+  ctx.restore();
+}
+
 function drawHunt(t, now) {
   pageBackground(t);
   const scene = G.scene;
@@ -566,8 +659,13 @@ function drawHunt(t, now) {
   button(32, 26, 118, 40, '← Atlas', () => {
     G.screen = 'atlas';
     G.results = null;
+    G.showJournal = false;
     sfx.click();
   }, { size: 15 });
+  button(32, 74, 118, 34, 'Journal (J)', () => {
+    G.showJournal = !G.showJournal;
+    sfx.click();
+  }, { size: 13.5 });
   text(scene.name.toUpperCase(), 168, 42, 30, '#fdf6d8', 'left', 700);
   text(`${TIER_NAMES[scene.tier]} · ${MODES.find((m) => m.id === G.mode).name}${G.mode === 'rush' ? ` · ${G.rushCleared} swept` : ''}`,
     170, 72, 14.5, '#9aa3b8', 'left', 600, 'system-ui, sans-serif');
@@ -605,6 +703,7 @@ function drawHunt(t, now) {
 
   drawPanel('left', t, now);
   drawPanel('right', t, now);
+  drawLens(t, now);
 
   // centre column: the counter and twelve pips
   const cx = W / 2;
@@ -629,9 +728,10 @@ function drawHunt(t, now) {
     pill(32, barY, (W - 64) * (G.found.size / DIFFS_PER_SCENE), 12, '#06d6a0');
   }
   text(G.lastNote, 32, barY + 40, 16.5, '#e8e2d0', 'left', 600, 'system-ui, sans-serif');
-  text(`found ${G.found.size}/12 · mistakes ${G.mistakes} · hints ${G.hintsUsed} · H hint · Esc atlas`,
+  text(`found ${G.found.size}/12 · mistakes ${G.mistakes} · hints ${G.hintsUsed} · hover = magnifier · H hint · J journal · Esc atlas`,
     W - 32, barY + 40, 14.5, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
 
+  if (G.showJournal) drawJournal();
   if (G.results) drawResults(now);
 }
 
@@ -785,7 +885,7 @@ canvas.addEventListener('pointerdown', (event) => {
       return;
     }
   }
-  if (G.screen !== 'hunt' || G.results) return;
+  if (G.screen !== 'hunt' || G.results || G.showJournal) return;
   const panel = point.x >= LEFT_X && point.x <= LEFT_X + PANEL_W
     ? 'left'
     : point.x >= RIGHT_X && point.x <= RIGHT_X + PANEL_W
@@ -803,6 +903,7 @@ window.addEventListener('keydown', (event) => {
   const now = performance.now();
   if (event.key === 'Escape') {
     if (G.showFeats) G.showFeats = false;
+    else if (G.showJournal) G.showJournal = false;
     else if (G.screen === 'hunt') {
       G.screen = 'atlas';
       G.results = null;
@@ -815,6 +916,8 @@ window.addEventListener('keydown', (event) => {
     saveProgress(progress);
   } else if (event.key === 'f' || event.key === 'F') {
     G.showFeats = !G.showFeats;
+  } else if (event.key === 'j' || event.key === 'J') {
+    if (G.screen === 'hunt') G.showJournal = !G.showJournal;
   } else if (G.screen === 'atlas') {
     if (event.key === 'ArrowRight') G.selected = (G.selected + 1) % SCENES.length;
     else if (event.key === 'ArrowLeft') G.selected = (G.selected + SCENES.length - 1) % SCENES.length;
@@ -850,6 +953,7 @@ function stageShot() {
     G.score = 875;
     [0, 2, 4, 6, 9].forEach((i) => G.found.add(i));
     G.hint = { diff: G.diffs[7], until: now + 3400 };
+    G.mouse = { x: LEFT_X + 150, y: PANEL_Y + 438 };
     G.lastNote = 'Found: the crate changed colour. 7 to go — and one of them is alive.';
     return;
   }
