@@ -1,4 +1,4 @@
-// progress.js — save data, stars and the sixteen feats.
+// progress.js — save data, stars and the eighteen feats.
 // Everything lives in one localStorage key; a fresh browser starts
 // with an empty atlas and every feat locked.
 
@@ -21,6 +21,8 @@ export const FEATS = [
   { id: 'stars-36', name: 'Every Star Lit', desc: 'Earn all 36 stars' },
   { id: 'rush-3', name: 'Rush Hour', desc: 'Clear 3 scenes in one Timed Rush' },
   { id: 'zen', name: 'Still Water', desc: 'Clear a scene in Zen mode' },
+  { id: 'sharp-eye', name: 'Sharp Eye', desc: 'Use the brass magnifier' },
+  { id: 'field-notes', name: 'Field Notes', desc: 'Open the difference journal' },
 ];
 
 export function loadProgress() {

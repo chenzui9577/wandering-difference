@@ -2,7 +2,7 @@
 // Compare two pictures; click the twelve differences. Eleven are
 // painted mutations, the twelfth is alive: it wanders the right-hand
 // picture trailing sparks while its perch sits empty on the left.
-// 12 scenes, 144 differences, 3 modes, 16 feats, hints, streaks, stars.
+// 12 scenes, 144 differences, 3 modes, 18 feats, hints, streaks, stars.
 
 import { PANEL_W, PANEL_H, rr, disc, ring, drawBackdrop, drawProp, drawPerch, drawCreature, drawForeground } from './paint.js';
 import { SCENES, TIER_NAMES, buildProps } from './scenes.js';
@@ -27,6 +27,9 @@ const MODES = [
   { id: 'rush', name: 'Timed Rush', blurb: '90 seconds, +4s per find, endless scenes' },
   { id: 'zen', name: 'Zen', blurb: 'No timer, just looking' },
 ];
+
+// Par times by tier: beat one and the results card says so.
+const PAR_SECONDS = { 1: 90, 2: 150, 3: 210 };
 
 const progress = loadProgress();
 setMuted(progress.muted);
@@ -60,6 +63,8 @@ const G = {
   toasts: [],
   trail: [],
   lastNote: '',
+  lastFindAt: 0, // streak decays 9s after the last find
+  shakeUntil: 0, // wrong clicks shake the hunt screen
   mouse: { x: 0, y: 0 },
   buttons: [],
   shot: new URLSearchParams(location.search).get('shot'),
@@ -186,6 +191,7 @@ function rushOver(now) {
 function registerFind(diff, panel, x, y, now) {
   G.found.add(diff.index);
   G.streak += 1;
+  G.lastFindAt = now;
   G.bestStreak = Math.max(G.bestStreak, G.streak);
   progress.totalFinds += 1;
   const alive = diff.kind === 'alive';
@@ -240,6 +246,7 @@ function registerMiss(panel, x, y, now) {
     at: now, colour: '#fda4af',
   });
   G.lastNote = 'Nothing changed there. The streak resets.';
+  G.shakeUntil = now + 320;
   sfx.wrong();
 }
 
@@ -338,13 +345,13 @@ function fmtTime(seconds) {
 function drawAtlas(t) {
   pageBackground(t);
   text('THE WANDERING DIFFERENCE', 40, 52, 40, '#fdf6d8', 'left', 700);
-  text('12 hand-drawn scenes · 144 differences · 3 modes · 16 feats — one difference in every scene is alive and wanders',
+  text('12 hand-drawn scenes · 144 differences · 3 modes · 18 feats — one difference in every scene is alive and wanders',
     42, 88, 17.5, '#c9ced6', 'left', 500, 'system-ui, sans-serif');
 
   const stats = [
     [`★ ${totalStars(progress)}/36`, 'stars'],
     [`${clearedCount(progress)}/12`, 'scenes swept'],
-    [`${Object.keys(progress.feats).length}/16`, 'feats'],
+    [`${Object.keys(progress.feats).length}/18`, 'feats'],
   ];
   stats.forEach(([value, label], i) => {
     const x = 952 + i * 96;
@@ -402,7 +409,7 @@ function drawAtlas(t) {
 
     text(scene.name, x + 14, y + 166, scene.name.length > 17 ? 14.5 : 17, '#fdf6d8', 'left', 700);
     text(TIER_NAMES[scene.tier], x + 14, y + 190, 12.5, '#9aa3b8', 'left', 600, 'system-ui, sans-serif');
-    text('12 diffs · 1 alive', x + 14, y + 210, 12.5, '#c9ced6', 'left', 500, 'system-ui, sans-serif');
+    text(`12 diffs · par ${fmtTime(PAR_SECONDS[scene.tier])}`, x + 14, y + 210, 12.5, '#c9ced6', 'left', 500, 'system-ui, sans-serif');
     drawStarsRow(x + cardW - 66, y + 190, progress.stars[scene.id] || 0, 11);
     if (progress.bestTime[scene.id]) {
       text(`best ${fmtTime(progress.bestTime[scene.id])}`, x + cardW - 14, y + 210, 12, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
@@ -424,30 +431,30 @@ function drawFeatsPanel() {
   ctx.fillStyle = 'rgba(6,8,18,0.72)';
   ctx.fillRect(0, 0, W, H);
   const x = 240;
-  const y = 92;
+  const y = 80;
   const w = 800;
-  const h = 616;
+  const h = 640;
   rr(ctx, x, y, w, h, 22);
   ctx.fillStyle = '#171e38';
   ctx.fill();
   ctx.strokeStyle = 'rgba(233,196,106,0.55)';
   ctx.lineWidth = 2;
   ctx.stroke();
-  text('SIXTEEN FEATS', x + 36, y + 46, 30, '#fdf6d8', 'left', 700);
-  text(`${Object.keys(progress.feats).length} of 16 unlocked`, x + w - 36, y + 46, 16, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
+  text('EIGHTEEN FEATS', x + 36, y + 46, 30, '#fdf6d8', 'left', 700);
+  text(`${Object.keys(progress.feats).length} of 18 unlocked`, x + w - 36, y + 46, 16, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
   FEATS.forEach((feat, i) => {
     const col = i % 2;
     const row = Math.floor(i / 2);
     const fx = x + 36 + col * 386;
-    const fy = y + 92 + row * 62;
+    const fy = y + 84 + row * 56;
     const got = Boolean(progress.feats[feat.id]);
-    pill(fx, fy, 362, 50, got ? 'rgba(233,196,106,0.16)' : 'rgba(255,255,255,0.05)',
+    pill(fx, fy, 362, 46, got ? 'rgba(233,196,106,0.16)' : 'rgba(255,255,255,0.05)',
       got ? 'rgba(233,196,106,0.6)' : 'rgba(255,255,255,0.14)');
     text(got ? '★' : '☆', fx + 26, fy + 26, 20, got ? '#ffd166' : '#5b6478', 'center', 700, 'system-ui, sans-serif');
     text(feat.name, fx + 48, fy + 18, 16.5, got ? '#fdf6d8' : '#9aa3b8', 'left', 700, 'system-ui, sans-serif');
     text(feat.desc, fx + 48, fy + 38, 13, '#8b93a8', 'left', 500, 'system-ui, sans-serif');
   });
-  button(x + w / 2 - 90, y + h - 58, 180, 40, 'Close (F)', () => { G.showFeats = false; }, { size: 15 });
+  button(x + w / 2 - 90, y + h - 52, 180, 40, 'Close (F)', () => { G.showFeats = false; }, { size: 15 });
   ctx.restore();
 }
 
@@ -582,6 +589,7 @@ function drawLens(t, now) {
       ? 'right'
       : null;
   if (!panel || my < PANEL_Y || my > PANEL_Y + PANEL_H) return;
+  if (!G.shot) award('sharp-eye');
   const localX = mx - (panel === 'left' ? LEFT_X : RIGHT_X);
   const localY = my - PANEL_Y;
   const R = 96;
@@ -653,6 +661,19 @@ function drawJournal() {
 
 function drawHunt(t, now) {
   pageBackground(t);
+  // wrong-click shake: the whole hunt judders for a beat
+  if (now < G.shakeUntil) {
+    const k = (G.shakeUntil - now) / 320;
+    ctx.save();
+    ctx.translate(Math.sin(now * 0.09) * 7 * k, Math.cos(now * 0.11) * 4 * k);
+    drawHuntBody(t, now);
+    ctx.restore();
+    return;
+  }
+  drawHuntBody(t, now);
+}
+
+function drawHuntBody(t, now) {
   const scene = G.scene;
   const remaining = DIFFS_PER_SCENE - G.found.size;
 
@@ -664,6 +685,7 @@ function drawHunt(t, now) {
   }, { size: 15 });
   button(32, 74, 118, 34, 'Journal (J)', () => {
     G.showJournal = !G.showJournal;
+    if (G.showJournal) award('field-notes');
     sfx.click();
   }, { size: 13.5 });
   text(scene.name.toUpperCase(), 168, 42, 30, '#fdf6d8', 'left', 700);
@@ -693,6 +715,12 @@ function drawHunt(t, now) {
   if (G.streak >= 2) {
     pill(1024, 26, 104, 38, 'rgba(228,87,46,0.28)', 'rgba(242,160,61,0.8)');
     text(`streak ×${G.streak}`, 1076, 46, 16, '#ffb35c', 'center', 800, 'system-ui, sans-serif');
+    // the streak is cooling: this bar is its nine seconds of grace
+    if (G.mode !== 'zen') {
+      const left = G.shot ? 0.62 : Math.max(0, 1 - (now - G.lastFindAt) / 9000);
+      pill(1024, 68, 104, 7, 'rgba(255,255,255,0.14)');
+      pill(1024, 68, 104 * left, 7, left < 0.3 ? '#ef476f' : '#f2a03d');
+    }
   }
   button(1140, 26, 108, 40, `Hint · ${G.hintsLeft}`, () => useHint(now), { size: 15 });
   button(1140, 74, 108, 34, isMuted() ? 'Sound off' : 'Sound on', () => {
@@ -780,8 +808,10 @@ function drawResults(now) {
       W / 2, y + 104, 19, '#c9ced6', 'center', 600, 'system-ui, sans-serif');
   }
 
+  const par = PAR_SECONDS[G.scene.tier];
   const rows = [
-    ['Time', fmtTime(r.seconds)],
+    ['Time', rushEnd ? fmtTime(r.seconds)
+      : `${fmtTime(r.seconds)}  ·  par ${fmtTime(par)}${r.seconds <= par ? '  ·  par beaten!' : ''}`],
     ['Points', `${r.score}`],
     ['Mistakes', `${r.mistakes}`],
     ['Hints used', `${r.hints}`],
@@ -917,7 +947,10 @@ window.addEventListener('keydown', (event) => {
   } else if (event.key === 'f' || event.key === 'F') {
     G.showFeats = !G.showFeats;
   } else if (event.key === 'j' || event.key === 'J') {
-    if (G.screen === 'hunt') G.showJournal = !G.showJournal;
+    if (G.screen === 'hunt') {
+      G.showJournal = !G.showJournal;
+      if (G.showJournal) award('field-notes');
+    }
   } else if (G.screen === 'atlas') {
     if (event.key === 'ArrowRight') G.selected = (G.selected + 1) % SCENES.length;
     else if (event.key === 'ArrowLeft') G.selected = (G.selected + SCENES.length - 1) % SCENES.length;
@@ -994,6 +1027,11 @@ function frame(now) {
 
   if (G.screen === 'hunt' && !G.results && !G.shot) {
     G.elapsed += dt;
+    // a streak cools if you stop finding: nine quiet seconds ends it
+    if (G.streak >= 2 && G.mode !== 'zen' && now - G.lastFindAt > 9000) {
+      G.streak = 0;
+      G.lastNote = 'The streak cooled. Find the next one to start another.';
+    }
     if (G.mode === 'rush') {
       G.rushLeft -= dt;
       if (G.rushLeft <= 0) {
