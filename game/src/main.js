@@ -423,6 +423,14 @@ function drawAtlas(t) {
     W / 2, 726, 15, '#c9ced6', 'center', 500, 'system-ui, sans-serif');
   button(W / 2 - 130, 744, 260, 42, `Hunt ${SCENES[G.selected].name}`, () => startScene(G.selected), { active: true, size: 17 });
 
+  if (G.shot === 'map') {
+    // poster staging: three big specs up top, the hook along the foot;
+    // the twelve scene cards stay as the proof underneath
+    pill(32, 104, W - 64, 62, '#0a0e1e', 'rgba(255,209,102,0.8)');
+    text('12 SCENES   ·   144 DIFFERENCES   ·   3 MODES', W / 2, 136, 34, '#fdf6d8', 'center', 800, 'system-ui, sans-serif');
+    pill(32, H - 58, W - 64, 46, '#0a0e1e', 'rgba(255,209,102,0.8)');
+    text('✦ ONE MOVING DIFFERENCE IN EVERY SCENE · 18 FEATS · 36 STARS ✦', W / 2, H - 34, 22, '#ffd166', 'center', 800, 'system-ui, sans-serif');
+  }
   if (G.showFeats) drawFeatsPanel();
 }
 
@@ -461,6 +469,14 @@ function drawFeatsPanel() {
 // ------------------------------------------------------------------
 // Hunt screen
 // ------------------------------------------------------------------
+// Screenshot staging freezes the wanderer mid-flight, centre-frame,
+// so the cover shot always catches it trailing sparks. Play is untouched.
+function creaturePos(scene, t) {
+  if (G.shot === 'cover') return { x: 336, y: 198, heading: 1 };
+  if (G.shot === 'hard') return { x: 300, y: 226, heading: -1 };
+  return creatureAt(scene, t);
+}
+
 // Paint one picture in panel-local coordinates. Shared by the panels
 // themselves and by the magnifier lens, so the lens never lies.
 function paintScene(panel, t, now, withTrail) {
@@ -471,8 +487,26 @@ function paintScene(panel, t, now, withTrail) {
   if (panel === 'left') {
     drawPerch(ctx, scene.perch.x, scene.perch.y, scene.creature);
   } else {
-    const c = creatureAt(scene, t);
-    if (withTrail) {
+    const c = creaturePos(scene, t);
+    if (withTrail && G.shot) {
+      // staged spark arc: the frozen wanderer still reads as moving
+      for (let i = 1; i <= 14; i++) {
+        const px = c.x - c.heading * i * 17;
+        const py = c.y + 12 + Math.sin(i * 0.85) * 13 + i * 1.6;
+        ctx.save();
+        ctx.globalAlpha = 0.85 * (1 - i / 16);
+        disc(ctx, px, py, 5.2 * (1 - i / 18) + 1, '#ffd166');
+        ctx.restore();
+      }
+      // a soft halo so the eye lands on the living difference first
+      const halo = ctx.createRadialGradient(c.x, c.y, 6, c.x, c.y, 74);
+      halo.addColorStop(0, 'rgba(255,209,102,0.42)');
+      halo.addColorStop(1, 'rgba(255,209,102,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 74, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (withTrail) {
       G.trail.push({ x: c.x, y: c.y, at: now });
       G.trail = G.trail.filter((p) => now - p.at < 900);
       for (const p of G.trail) {
@@ -495,7 +529,7 @@ function drawMarkers(panel, t) {
     let mx = diff.x;
     let my = diff.y;
     if (diff.kind === 'alive' && panel === 'right') {
-      const c = creatureAt(G.scene, t);
+      const c = creaturePos(G.scene, t);
       mx = c.x;
       my = c.y;
     }
@@ -528,7 +562,7 @@ function drawPanel(panel, t, now) {
     let hx = diff.x;
     let hy = diff.y;
     if (diff.kind === 'alive' && panel === 'right') {
-      const c = creatureAt(scene, t);
+      const c = creaturePos(scene, t);
       hx = c.x;
       hy = c.y;
     }
@@ -759,6 +793,11 @@ function drawHuntBody(t, now) {
   text(`found ${G.found.size}/12 · mistakes ${G.mistakes} · hints ${G.hintsUsed} · hover = magnifier · H hint · J journal · Esc atlas`,
     W - 32, barY + 40, 14.5, '#9aa3b8', 'right', 600, 'system-ui, sans-serif');
 
+  if (G.shot === 'cover') {
+    // poster label: one line that says what makes this game different
+    pill(W / 2 - 252, PANEL_Y + PANEL_H - 64, 504, 52, '#0a0e1e', 'rgba(255,209,102,0.85)');
+    text('✦ ONE DIFFERENCE MOVES ✦', W / 2, PANEL_Y + PANEL_H - 37, 27, '#ffd166', 'center', 800, 'system-ui, sans-serif');
+  }
   if (G.showJournal) drawJournal();
   if (G.results) drawResults(now);
 }
@@ -979,15 +1018,16 @@ function stageShot() {
     return;
   }
   if (G.shot === 'cover') {
+    // poster staging: two quiet green rings, no lens, no hint ring,
+    // no streak — the wandering gull and its empty perch are the story
     startScene(0);
     G.elapsed = 47;
-    G.streak = 5;
-    G.bestStreak = 5;
-    G.score = 875;
-    [0, 2, 4, 6, 9].forEach((i) => G.found.add(i));
-    G.hint = { diff: G.diffs[7], until: now + 3400 };
-    G.mouse = { x: LEFT_X + 150, y: PANEL_Y + 438 };
-    G.lastNote = 'Found: the crate changed colour. 7 to go — and one of them is alive.';
+    G.streak = 0;
+    G.bestStreak = 2;
+    G.score = 250;
+    [0, 4].forEach((i) => G.found.add(i));
+    G.mouse = { x: 0, y: 0 };
+    G.lastNote = '10 to go — and one of them is alive.';
     return;
   }
   if (G.shot === 'hard') {
